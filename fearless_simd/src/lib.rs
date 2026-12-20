@@ -235,6 +235,7 @@ use libm as _;
 
 mod generated;
 mod kernel_macros;
+pub(crate) use kernel_macros::kernel_call;
 mod macros;
 mod math;
 mod support;

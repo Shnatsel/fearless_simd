@@ -55,27 +55,24 @@ impl Neon {
         };
 
         quote! {
-            {
-                crate::kernel!(
-                    #[inline(always)]
-                    fn merge_swizzle(
-                        token: Neon,
-                        values: #vec<Neon>,
-                        control: #vec<Neon>,
-                        merge: #vec<Neon>,
-                    ) -> #vec<Neon> {
-                        let values: #arch_ty = values.into();
-                        let control: #arch_ty = control.into();
-                        let merge: #arch_ty = merge.into();
-                        #body
-                        #vec {
-                            val: #wrapper(result),
-                            simd: token,
-                        }
+            crate::kernel_call!(
+                fn merge_swizzle(
+                    token: Neon,
+                    values: #vec<Neon>,
+                    control: #vec<Neon>,
+                    merge: #vec<Neon>,
+                ) -> #vec<Neon> {
+                    let values: #arch_ty = values.into();
+                    let control: #arch_ty = control.into();
+                    let merge: #arch_ty = merge.into();
+                    #body
+                    #vec {
+                        val: #wrapper(result),
+                        simd: token,
                     }
-                );
-                merge_swizzle(self, #values, #control, #merge)
-            }
+                },
+                (self, #values, #control, #merge)
+            )
         }
     }
 

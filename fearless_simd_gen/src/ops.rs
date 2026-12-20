@@ -202,7 +202,6 @@ pub(crate) struct Op {
 
 struct SimdTraitSigParts {
     const_params: TokenStream,
-    const_args: TokenStream,
     arg_names: Vec<Ident>,
     arg_tys: Vec<TokenStream>,
     ret: TokenStream,
@@ -276,10 +275,10 @@ impl Op {
         }
     }
 
-    /// Generate a `Simd` trait method that delegates its body to a local `kernel!` function.
+    /// Generate a `Simd` trait method that delegates its body to a local `kernel_call!` kernel.
     ///
     /// The generated method keeps the trait signature using `Self`, while the local kernel uses
-    /// the concrete SIMD token type required by `kernel!`. The method's const parameters are
+    /// the concrete SIMD token type required by `kernel_call!`. The method's const parameters are
     /// forwarded to the kernel.
     pub(crate) fn simd_trait_kernel_method(
         &self,
@@ -292,26 +291,23 @@ impl Op {
         let kernel_body = body(&token);
         let sig = self.simd_trait_sig_parts(vec_ty, quote! { #level });
         let const_params = &sig.const_params;
-        let const_args = &sig.const_args;
         let arg_decls = sig.arg_decls();
         let call_args = &sig.arg_names;
         let ret = &sig.ret;
-        let kernel_call = if matches!(self.sig, OpSig::StoreInterleaved { .. }) {
-            quote! { kernel #const_args(self #(, #call_args)*); }
+        let semicolon = if matches!(self.sig, OpSig::StoreInterleaved { .. }) {
+            quote! { ; }
         } else {
-            quote! { kernel #const_args(self #(, #call_args)*) }
+            TokenStream::new()
         };
 
         quote! {
             #method_sig {
-                crate::kernel!(
-                    #[inline(always)]
+                crate::kernel_call!(
                     fn kernel #const_params(#token: #level #(, #arg_decls)*) -> #ret {
                         #kernel_body
-                    }
-                );
-
-                #kernel_call
+                    },
+                    (self #(, #call_args)*)
+                ) #semicolon
             }
         }
     }
@@ -325,12 +321,10 @@ impl Op {
             .map(|n| Ident::new(n, Span::call_site()))
             .collect::<Vec<_>>();
         let vec = quote! { #ty<#simd_ty> };
-        let (const_params, const_args) = match self.sig {
-            OpSig::Slide { .. } => (quote! { <const SHIFT: usize> }, quote! { ::<SHIFT> }),
-            OpSig::RotateElements { .. } => {
-                (quote! { <const OFFSET: usize> }, quote! { ::<OFFSET> })
-            }
-            _ => (TokenStream::new(), TokenStream::new()),
+        let const_params = match self.sig {
+            OpSig::Slide { .. } => quote! { <const SHIFT: usize> },
+            OpSig::RotateElements { .. } => quote! { <const OFFSET: usize> },
+            _ => TokenStream::new(),
         };
 
         let (arg_tys, ret) = match &self.sig {
@@ -460,7 +454,6 @@ impl Op {
 
         SimdTraitSigParts {
             const_params,
-            const_args,
             arg_names,
             arg_tys,
             ret,

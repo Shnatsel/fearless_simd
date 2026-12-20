@@ -168,6 +168,76 @@ macro_rules! kernel {
     };
 }
 
+/// Internal version of `kernel!` for generated code that defines the target-feature
+/// function and calls it directly, without generating a safe wrapper function.
+#[allow(
+    unused_macro_rules,
+    reason = "const-generic kernels are supported for future generated code"
+)]
+macro_rules! kernel_call {
+    (
+        fn $name:ident < $($const_param:ident : $const_ty:ty),+ $(,)? > (
+            $token:ident : $token_ty:ident $(, $arg:ident : $arg_ty:ty)* $(,)?
+        ) $(-> $ret:ty)? {
+            $($kernel_body:tt)*
+        },
+        ($($call_arg:expr),* $(,)?)
+    ) => {{
+        $crate::__fearless_simd_kernel_target_fn! {
+            $token_ty,
+            #[inline]
+            fn $name < $($const_param: $const_ty),+ > (
+                $token: $crate::$token_ty $(, $arg: $arg_ty)*
+            ) $(-> $ret)? {
+                let _ = $token;
+                $($kernel_body)*
+            }
+        }
+
+        // SAFETY: the fixed level mapping gives this inner function exactly the target
+        // features proved by the SIMD token type of the first call argument.
+        #[allow(
+            unused_unsafe,
+            reason = "WASM has no target feature requirements and is safe to call"
+        )]
+        unsafe {
+            $name::<$({ $const_param }),+>($($call_arg),*)
+        }
+    }};
+
+    (
+        fn $name:ident(
+            $token:ident : $token_ty:ident $(, $arg:ident : $arg_ty:ty)* $(,)?
+        ) $(-> $ret:ty)? {
+            $($kernel_body:tt)*
+        },
+        ($($call_arg:expr),* $(,)?)
+    ) => {{
+        $crate::__fearless_simd_kernel_target_fn! {
+            $token_ty,
+            #[inline]
+            fn $name(
+                $token: $crate::$token_ty $(, $arg: $arg_ty)*
+            ) $(-> $ret)? {
+                let _ = $token;
+                $($kernel_body)*
+            }
+        }
+
+        // SAFETY: the fixed level mapping gives this inner function exactly the target
+        // features proved by the SIMD token type of the first call argument.
+        #[allow(
+            unused_unsafe,
+            reason = "WASM has no target feature requirements and is safe to call"
+        )]
+        unsafe {
+            $name($($call_arg),*)
+        }
+    }};
+}
+
+pub(crate) use kernel_call;
+
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __fearless_simd_kernel_cfg {
