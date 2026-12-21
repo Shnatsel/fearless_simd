@@ -181,7 +181,7 @@ macro_rules! kernel_call {
         ) $(-> $ret:ty)? {
             $($kernel_body:tt)*
         },
-        ($($call_arg:expr),* $(,)?)
+        ($token_call:expr $(, $arg_call:expr)* $(,)?)
     ) => {{
         $crate::__fearless_simd_kernel_target_fn! {
             $token_ty,
@@ -194,6 +194,9 @@ macro_rules! kernel_call {
             }
         }
 
+        // Evaluate argument expressions outside the unsafe block.
+        let ($token $(, $arg)*) = ($token_call $(, $arg_call)*);
+
         // SAFETY: the fixed level mapping gives this inner function exactly the target
         // features proved by the SIMD token type of the first call argument.
         #[allow(
@@ -201,7 +204,7 @@ macro_rules! kernel_call {
             reason = "WASM has no target feature requirements and is safe to call"
         )]
         unsafe {
-            $name::<$({ $const_param }),+>($($call_arg),*)
+            $name::<$({ $const_param }),+>($token $(, $arg)*)
         }
     }};
 
@@ -211,7 +214,7 @@ macro_rules! kernel_call {
         ) $(-> $ret:ty)? {
             $($kernel_body:tt)*
         },
-        ($($call_arg:expr),* $(,)?)
+        ($token_call:expr $(, $arg_call:expr)* $(,)?)
     ) => {{
         $crate::__fearless_simd_kernel_target_fn! {
             $token_ty,
@@ -224,6 +227,9 @@ macro_rules! kernel_call {
             }
         }
 
+        // Evaluate argument expressions outside the unsafe block.
+        let ($token $(, $arg)*) = ($token_call $(, $arg_call)*);
+
         // SAFETY: the fixed level mapping gives this inner function exactly the target
         // features proved by the SIMD token type of the first call argument.
         #[allow(
@@ -231,7 +237,7 @@ macro_rules! kernel_call {
             reason = "WASM has no target feature requirements and is safe to call"
         )]
         unsafe {
-            $name($($call_arg),*)
+            $name($token $(, $arg)*)
         }
     }};
 }
