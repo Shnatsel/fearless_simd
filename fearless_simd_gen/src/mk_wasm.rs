@@ -434,7 +434,7 @@ fn wasm_shuffle_u64_indices(
     indices: &TokenStream,
     precise: bool,
     total_len: usize,
-    token: &Ident,
+    token: &TokenStream,
     counter: &mut usize,
 ) -> TokenStream {
     if vec_ty.n_bits() > 128 {
@@ -1319,42 +1319,42 @@ impl Level for WasmSimd128 {
                 }
                 if vec_ty.len == 2 {
                     let level = self.token();
-                    return self.kernel_method(op, vec_ty, |_| {
-                        let select = quote! {
-                            let source: u64x2<#level> = a.bitcast();
-                            let a = source.val.0;
-                            let indices = indices.val.0;
-                            // Valid indices are 0 or 1. Negating makes an all-ones mask
-                            // for index 1 and zero for index 0, then select between
-                            // broadcasts of the two lanes.
-                            let mask = i64x2_sub(u64x2_splat(0), indices);
-                            let b0 = i64x2_shuffle::<0, 0>(a, a);
-                            let b1 = i64x2_shuffle::<1, 1>(a, a);
-                            let selected = v128_bitselect(b1, b0, mask);
-                        };
-                        let result = if precise {
-                            quote! {
-                                let eq0 = i64x2_eq(indices, u64x2(0, 0));
-                                let eq1 = i64x2_eq(indices, u64x2(1, 1));
-                                // `eq0` and `eq1` are disjoint; avoid turning their union
-                                // into an unsigned compare, which WASM would scalarize.
-                                let valid = v128_bitselect(eq0, eq1, eq0);
-                                let result = v128_and(selected, valid);
-                            }
-                        } else {
-                            quote! {
-                                let result = selected;
-                            }
-                        };
+                    let select = quote! {
+                        let source: u64x2<#level> = a.bitcast();
+                        let a = source.val.0;
+                        let indices = indices.val.0;
+                        // Valid indices are 0 or 1. Negating makes an all-ones mask
+                        // for index 1 and zero for index 0, then select between
+                        // broadcasts of the two lanes.
+                        let mask = i64x2_sub(u64x2_splat(0), indices);
+                        let b0 = i64x2_shuffle::<0, 0>(a, a);
+                        let b1 = i64x2_shuffle::<1, 1>(a, a);
+                        let selected = v128_bitselect(b1, b0, mask);
+                    };
+                    let result = if precise {
                         quote! {
+                            let eq0 = i64x2_eq(indices, u64x2(0, 0));
+                            let eq1 = i64x2_eq(indices, u64x2(1, 1));
+                            // `eq0` and `eq1` are disjoint; avoid turning their union
+                            // into an unsigned compare, which WASM would scalarize.
+                            let valid = v128_bitselect(eq0, eq1, eq0);
+                            let result = v128_and(selected, valid);
+                        }
+                    } else {
+                        quote! {
+                            let result = selected;
+                        }
+                    };
+                    return quote! {
+                        #method_sig {
                             #select
                             #result
                             u64x2 {
                                 val: crate::support::Aligned128(result),
-                                simd: token,
+                                simd: self,
                             }.bitcast()
                         }
-                    });
+                    };
                 }
                 let bytes_ty = vec_ty.bytes_ty();
                 let swizzle = generic_op_name(
@@ -1366,23 +1366,24 @@ impl Level for WasmSimd128 {
                     &bytes_ty,
                 );
                 let total_len = vec_ty.len;
-                self.kernel_method(op, vec_ty, |token| {
-                    let mut counter = 0;
-                    let byte_indices = wasm_shuffle_u64_indices(
-                        vec_ty,
-                        &quote! { indices },
-                        precise,
-                        total_len,
-                        token,
-                        &mut counter,
-                    );
-                    quote! {
+                let token = quote! { self };
+                let mut counter = 0;
+                let byte_indices = wasm_shuffle_u64_indices(
+                    vec_ty,
+                    &quote! { indices },
+                    precise,
+                    total_len,
+                    &token,
+                    &mut counter,
+                );
+                quote! {
+                    #method_sig {
                         let byte_indices = #byte_indices;
                         Bytes::from_bytes(
-                            #token.#swizzle(Bytes::to_bytes(a), byte_indices),
+                            self.#swizzle(Bytes::to_bytes(a), byte_indices),
                         )
                     }
-                })
+                }
             }
             OpSig::ConcatSwizzleDyn => {
                 let precise = generic_op_name("concat_swizzle_dyn_precise", vec_ty);

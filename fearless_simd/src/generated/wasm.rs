@@ -4122,58 +4122,38 @@ impl Simd for WasmSimd128 {
     }
     #[inline(always)]
     fn shuffle_dyn_u64x2(self, a: u64x2<Self>, indices: u64x2<Self>) -> u64x2<Self> {
-        crate::kernel!(
-            #[inline(always)]
-            fn kernel(
-                token: WasmSimd128,
-                a: u64x2<WasmSimd128>,
-                indices: u64x2<WasmSimd128>,
-            ) -> u64x2<WasmSimd128> {
-                let source: u64x2<WasmSimd128> = a.bitcast();
-                let a = source.val.0;
-                let indices = indices.val.0;
-                let mask = i64x2_sub(u64x2_splat(0), indices);
-                let b0 = i64x2_shuffle::<0, 0>(a, a);
-                let b1 = i64x2_shuffle::<1, 1>(a, a);
-                let selected = v128_bitselect(b1, b0, mask);
-                let result = selected;
-                u64x2 {
-                    val: crate::support::Aligned128(result),
-                    simd: token,
-                }
-                .bitcast()
-            }
-        );
-        kernel(self, a, indices)
+        let source: u64x2<WasmSimd128> = a.bitcast();
+        let a = source.val.0;
+        let indices = indices.val.0;
+        let mask = i64x2_sub(u64x2_splat(0), indices);
+        let b0 = i64x2_shuffle::<0, 0>(a, a);
+        let b1 = i64x2_shuffle::<1, 1>(a, a);
+        let selected = v128_bitselect(b1, b0, mask);
+        let result = selected;
+        u64x2 {
+            val: crate::support::Aligned128(result),
+            simd: self,
+        }
+        .bitcast()
     }
     #[inline(always)]
     fn shuffle_dyn_precise_u64x2(self, a: u64x2<Self>, indices: u64x2<Self>) -> u64x2<Self> {
-        crate::kernel!(
-            #[inline(always)]
-            fn kernel(
-                token: WasmSimd128,
-                a: u64x2<WasmSimd128>,
-                indices: u64x2<WasmSimd128>,
-            ) -> u64x2<WasmSimd128> {
-                let source: u64x2<WasmSimd128> = a.bitcast();
-                let a = source.val.0;
-                let indices = indices.val.0;
-                let mask = i64x2_sub(u64x2_splat(0), indices);
-                let b0 = i64x2_shuffle::<0, 0>(a, a);
-                let b1 = i64x2_shuffle::<1, 1>(a, a);
-                let selected = v128_bitselect(b1, b0, mask);
-                let eq0 = i64x2_eq(indices, u64x2(0, 0));
-                let eq1 = i64x2_eq(indices, u64x2(1, 1));
-                let valid = v128_bitselect(eq0, eq1, eq0);
-                let result = v128_and(selected, valid);
-                u64x2 {
-                    val: crate::support::Aligned128(result),
-                    simd: token,
-                }
-                .bitcast()
-            }
-        );
-        kernel(self, a, indices)
+        let source: u64x2<WasmSimd128> = a.bitcast();
+        let a = source.val.0;
+        let indices = indices.val.0;
+        let mask = i64x2_sub(u64x2_splat(0), indices);
+        let b0 = i64x2_shuffle::<0, 0>(a, a);
+        let b1 = i64x2_shuffle::<1, 1>(a, a);
+        let selected = v128_bitselect(b1, b0, mask);
+        let eq0 = i64x2_eq(indices, u64x2(0, 0));
+        let eq1 = i64x2_eq(indices, u64x2(1, 1));
+        let valid = v128_bitselect(eq0, eq1, eq0);
+        let result = v128_and(selected, valid);
+        u64x2 {
+            val: crate::support::Aligned128(result),
+            simd: self,
+        }
+        .bitcast()
     }
     #[inline(always)]
     fn count_ones_u64x2(self, a: u64x2<Self>) -> u64x2<Self> {
@@ -5510,95 +5490,73 @@ impl Simd for WasmSimd128 {
     }
     #[inline(always)]
     fn shuffle_dyn_u64x4(self, a: u64x4<Self>, indices: u64x4<Self>) -> u64x4<Self> {
-        crate::kernel!(
-            #[inline(always)]
-            fn kernel(
-                token: WasmSimd128,
-                a: u64x4<WasmSimd128>,
-                indices: u64x4<WasmSimd128>,
-            ) -> u64x4<WasmSimd128> {
-                let byte_indices = {
-                    let (shuffle_indices_low_0, shuffle_indices_high_1) =
-                        token.split_u64x4(indices);
-                    let shuffle_bytes_low_2 = {
-                        let indices = (shuffle_indices_low_0).val.0;
-                        let converted = i64x2_add(
-                            i64x2_mul(indices, i64x2_splat(578721382704613384i64)),
-                            i64x2_splat(506097522914230528i64),
-                        );
-                        u8x16 {
-                            val: crate::support::Aligned128(converted),
-                            simd: token,
-                        }
-                    };
-                    let shuffle_bytes_high_3 = {
-                        let indices = (shuffle_indices_high_1).val.0;
-                        let converted = i64x2_add(
-                            i64x2_mul(indices, i64x2_splat(578721382704613384i64)),
-                            i64x2_splat(506097522914230528i64),
-                        );
-                        u8x16 {
-                            val: crate::support::Aligned128(converted),
-                            simd: token,
-                        }
-                    };
-                    token.combine_u8x16(shuffle_bytes_low_2, shuffle_bytes_high_3)
-                };
-                Bytes::from_bytes(token.swizzle_dyn_u8x32(Bytes::to_bytes(a), byte_indices))
-            }
-        );
-        kernel(self, a, indices)
+        let byte_indices = {
+            let (shuffle_indices_low_0, shuffle_indices_high_1) = self.split_u64x4(indices);
+            let shuffle_bytes_low_2 = {
+                let indices = (shuffle_indices_low_0).val.0;
+                let converted = i64x2_add(
+                    i64x2_mul(indices, i64x2_splat(578721382704613384i64)),
+                    i64x2_splat(506097522914230528i64),
+                );
+                u8x16 {
+                    val: crate::support::Aligned128(converted),
+                    simd: self,
+                }
+            };
+            let shuffle_bytes_high_3 = {
+                let indices = (shuffle_indices_high_1).val.0;
+                let converted = i64x2_add(
+                    i64x2_mul(indices, i64x2_splat(578721382704613384i64)),
+                    i64x2_splat(506097522914230528i64),
+                );
+                u8x16 {
+                    val: crate::support::Aligned128(converted),
+                    simd: self,
+                }
+            };
+            self.combine_u8x16(shuffle_bytes_low_2, shuffle_bytes_high_3)
+        };
+        Bytes::from_bytes(self.swizzle_dyn_u8x32(Bytes::to_bytes(a), byte_indices))
     }
     #[inline(always)]
     fn shuffle_dyn_precise_u64x4(self, a: u64x4<Self>, indices: u64x4<Self>) -> u64x4<Self> {
-        crate::kernel!(
-            #[inline(always)]
-            fn kernel(
-                token: WasmSimd128,
-                a: u64x4<WasmSimd128>,
-                indices: u64x4<WasmSimd128>,
-            ) -> u64x4<WasmSimd128> {
-                let byte_indices = {
-                    let (shuffle_indices_low_0, shuffle_indices_high_1) =
-                        token.split_u64x4(indices);
-                    let shuffle_bytes_low_2 = {
-                        let indices = (shuffle_indices_low_0).val.0;
-                        let outside = v128_and(indices, u64x2_splat(18446744073709551612u64));
-                        let negated = i64x2_sub(u64x2_splat(0), outside);
-                        let nonzero = v128_or(outside, negated);
-                        let invalid = i64x2_shr(nonzero, 63);
-                        let indices = v128_bitselect(u64x2_splat(4u64), indices, invalid);
-                        let converted = i64x2_add(
-                            i64x2_mul(indices, i64x2_splat(578721382704613384i64)),
-                            i64x2_splat(506097522914230528i64),
-                        );
-                        u8x16 {
-                            val: crate::support::Aligned128(converted),
-                            simd: token,
-                        }
-                    };
-                    let shuffle_bytes_high_3 = {
-                        let indices = (shuffle_indices_high_1).val.0;
-                        let outside = v128_and(indices, u64x2_splat(18446744073709551612u64));
-                        let negated = i64x2_sub(u64x2_splat(0), outside);
-                        let nonzero = v128_or(outside, negated);
-                        let invalid = i64x2_shr(nonzero, 63);
-                        let indices = v128_bitselect(u64x2_splat(4u64), indices, invalid);
-                        let converted = i64x2_add(
-                            i64x2_mul(indices, i64x2_splat(578721382704613384i64)),
-                            i64x2_splat(506097522914230528i64),
-                        );
-                        u8x16 {
-                            val: crate::support::Aligned128(converted),
-                            simd: token,
-                        }
-                    };
-                    token.combine_u8x16(shuffle_bytes_low_2, shuffle_bytes_high_3)
-                };
-                Bytes::from_bytes(token.swizzle_dyn_precise_u8x32(Bytes::to_bytes(a), byte_indices))
-            }
-        );
-        kernel(self, a, indices)
+        let byte_indices = {
+            let (shuffle_indices_low_0, shuffle_indices_high_1) = self.split_u64x4(indices);
+            let shuffle_bytes_low_2 = {
+                let indices = (shuffle_indices_low_0).val.0;
+                let outside = v128_and(indices, u64x2_splat(18446744073709551612u64));
+                let negated = i64x2_sub(u64x2_splat(0), outside);
+                let nonzero = v128_or(outside, negated);
+                let invalid = i64x2_shr(nonzero, 63);
+                let indices = v128_bitselect(u64x2_splat(4u64), indices, invalid);
+                let converted = i64x2_add(
+                    i64x2_mul(indices, i64x2_splat(578721382704613384i64)),
+                    i64x2_splat(506097522914230528i64),
+                );
+                u8x16 {
+                    val: crate::support::Aligned128(converted),
+                    simd: self,
+                }
+            };
+            let shuffle_bytes_high_3 = {
+                let indices = (shuffle_indices_high_1).val.0;
+                let outside = v128_and(indices, u64x2_splat(18446744073709551612u64));
+                let negated = i64x2_sub(u64x2_splat(0), outside);
+                let nonzero = v128_or(outside, negated);
+                let invalid = i64x2_shr(nonzero, 63);
+                let indices = v128_bitselect(u64x2_splat(4u64), indices, invalid);
+                let converted = i64x2_add(
+                    i64x2_mul(indices, i64x2_splat(578721382704613384i64)),
+                    i64x2_splat(506097522914230528i64),
+                );
+                u8x16 {
+                    val: crate::support::Aligned128(converted),
+                    simd: self,
+                }
+            };
+            self.combine_u8x16(shuffle_bytes_low_2, shuffle_bytes_high_3)
+        };
+        Bytes::from_bytes(self.swizzle_dyn_precise_u8x32(Bytes::to_bytes(a), byte_indices))
     }
     #[inline(always)]
     fn simd_ne_u64x4(self, a: u64x4<Self>, b: u64x4<Self>) -> mask64x4<Self> {
@@ -6485,169 +6443,147 @@ impl Simd for WasmSimd128 {
     }
     #[inline(always)]
     fn shuffle_dyn_u64x8(self, a: u64x8<Self>, indices: u64x8<Self>) -> u64x8<Self> {
-        crate::kernel!(
-            #[inline(always)]
-            fn kernel(
-                token: WasmSimd128,
-                a: u64x8<WasmSimd128>,
-                indices: u64x8<WasmSimd128>,
-            ) -> u64x8<WasmSimd128> {
-                let byte_indices = {
-                    let (shuffle_indices_low_0, shuffle_indices_high_1) =
-                        token.split_u64x8(indices);
-                    let shuffle_bytes_low_2 = {
-                        let (shuffle_indices_low_4, shuffle_indices_high_5) =
-                            token.split_u64x4(shuffle_indices_low_0);
-                        let shuffle_bytes_low_6 = {
-                            let indices = (shuffle_indices_low_4).val.0;
-                            let converted = i64x2_add(
-                                i64x2_mul(indices, i64x2_splat(578721382704613384i64)),
-                                i64x2_splat(506097522914230528i64),
-                            );
-                            u8x16 {
-                                val: crate::support::Aligned128(converted),
-                                simd: token,
-                            }
-                        };
-                        let shuffle_bytes_high_7 = {
-                            let indices = (shuffle_indices_high_5).val.0;
-                            let converted = i64x2_add(
-                                i64x2_mul(indices, i64x2_splat(578721382704613384i64)),
-                                i64x2_splat(506097522914230528i64),
-                            );
-                            u8x16 {
-                                val: crate::support::Aligned128(converted),
-                                simd: token,
-                            }
-                        };
-                        token.combine_u8x16(shuffle_bytes_low_6, shuffle_bytes_high_7)
-                    };
-                    let shuffle_bytes_high_3 = {
-                        let (shuffle_indices_low_8, shuffle_indices_high_9) =
-                            token.split_u64x4(shuffle_indices_high_1);
-                        let shuffle_bytes_low_10 = {
-                            let indices = (shuffle_indices_low_8).val.0;
-                            let converted = i64x2_add(
-                                i64x2_mul(indices, i64x2_splat(578721382704613384i64)),
-                                i64x2_splat(506097522914230528i64),
-                            );
-                            u8x16 {
-                                val: crate::support::Aligned128(converted),
-                                simd: token,
-                            }
-                        };
-                        let shuffle_bytes_high_11 = {
-                            let indices = (shuffle_indices_high_9).val.0;
-                            let converted = i64x2_add(
-                                i64x2_mul(indices, i64x2_splat(578721382704613384i64)),
-                                i64x2_splat(506097522914230528i64),
-                            );
-                            u8x16 {
-                                val: crate::support::Aligned128(converted),
-                                simd: token,
-                            }
-                        };
-                        token.combine_u8x16(shuffle_bytes_low_10, shuffle_bytes_high_11)
-                    };
-                    token.combine_u8x32(shuffle_bytes_low_2, shuffle_bytes_high_3)
+        let byte_indices = {
+            let (shuffle_indices_low_0, shuffle_indices_high_1) = self.split_u64x8(indices);
+            let shuffle_bytes_low_2 = {
+                let (shuffle_indices_low_4, shuffle_indices_high_5) =
+                    self.split_u64x4(shuffle_indices_low_0);
+                let shuffle_bytes_low_6 = {
+                    let indices = (shuffle_indices_low_4).val.0;
+                    let converted = i64x2_add(
+                        i64x2_mul(indices, i64x2_splat(578721382704613384i64)),
+                        i64x2_splat(506097522914230528i64),
+                    );
+                    u8x16 {
+                        val: crate::support::Aligned128(converted),
+                        simd: self,
+                    }
                 };
-                Bytes::from_bytes(token.swizzle_dyn_u8x64(Bytes::to_bytes(a), byte_indices))
-            }
-        );
-        kernel(self, a, indices)
+                let shuffle_bytes_high_7 = {
+                    let indices = (shuffle_indices_high_5).val.0;
+                    let converted = i64x2_add(
+                        i64x2_mul(indices, i64x2_splat(578721382704613384i64)),
+                        i64x2_splat(506097522914230528i64),
+                    );
+                    u8x16 {
+                        val: crate::support::Aligned128(converted),
+                        simd: self,
+                    }
+                };
+                self.combine_u8x16(shuffle_bytes_low_6, shuffle_bytes_high_7)
+            };
+            let shuffle_bytes_high_3 = {
+                let (shuffle_indices_low_8, shuffle_indices_high_9) =
+                    self.split_u64x4(shuffle_indices_high_1);
+                let shuffle_bytes_low_10 = {
+                    let indices = (shuffle_indices_low_8).val.0;
+                    let converted = i64x2_add(
+                        i64x2_mul(indices, i64x2_splat(578721382704613384i64)),
+                        i64x2_splat(506097522914230528i64),
+                    );
+                    u8x16 {
+                        val: crate::support::Aligned128(converted),
+                        simd: self,
+                    }
+                };
+                let shuffle_bytes_high_11 = {
+                    let indices = (shuffle_indices_high_9).val.0;
+                    let converted = i64x2_add(
+                        i64x2_mul(indices, i64x2_splat(578721382704613384i64)),
+                        i64x2_splat(506097522914230528i64),
+                    );
+                    u8x16 {
+                        val: crate::support::Aligned128(converted),
+                        simd: self,
+                    }
+                };
+                self.combine_u8x16(shuffle_bytes_low_10, shuffle_bytes_high_11)
+            };
+            self.combine_u8x32(shuffle_bytes_low_2, shuffle_bytes_high_3)
+        };
+        Bytes::from_bytes(self.swizzle_dyn_u8x64(Bytes::to_bytes(a), byte_indices))
     }
     #[inline(always)]
     fn shuffle_dyn_precise_u64x8(self, a: u64x8<Self>, indices: u64x8<Self>) -> u64x8<Self> {
-        crate::kernel!(
-            #[inline(always)]
-            fn kernel(
-                token: WasmSimd128,
-                a: u64x8<WasmSimd128>,
-                indices: u64x8<WasmSimd128>,
-            ) -> u64x8<WasmSimd128> {
-                let byte_indices = {
-                    let (shuffle_indices_low_0, shuffle_indices_high_1) =
-                        token.split_u64x8(indices);
-                    let shuffle_bytes_low_2 = {
-                        let (shuffle_indices_low_4, shuffle_indices_high_5) =
-                            token.split_u64x4(shuffle_indices_low_0);
-                        let shuffle_bytes_low_6 = {
-                            let indices = (shuffle_indices_low_4).val.0;
-                            let outside = v128_and(indices, u64x2_splat(18446744073709551608u64));
-                            let negated = i64x2_sub(u64x2_splat(0), outside);
-                            let nonzero = v128_or(outside, negated);
-                            let invalid = i64x2_shr(nonzero, 63);
-                            let indices = v128_bitselect(u64x2_splat(8u64), indices, invalid);
-                            let converted = i64x2_add(
-                                i64x2_mul(indices, i64x2_splat(578721382704613384i64)),
-                                i64x2_splat(506097522914230528i64),
-                            );
-                            u8x16 {
-                                val: crate::support::Aligned128(converted),
-                                simd: token,
-                            }
-                        };
-                        let shuffle_bytes_high_7 = {
-                            let indices = (shuffle_indices_high_5).val.0;
-                            let outside = v128_and(indices, u64x2_splat(18446744073709551608u64));
-                            let negated = i64x2_sub(u64x2_splat(0), outside);
-                            let nonzero = v128_or(outside, negated);
-                            let invalid = i64x2_shr(nonzero, 63);
-                            let indices = v128_bitselect(u64x2_splat(8u64), indices, invalid);
-                            let converted = i64x2_add(
-                                i64x2_mul(indices, i64x2_splat(578721382704613384i64)),
-                                i64x2_splat(506097522914230528i64),
-                            );
-                            u8x16 {
-                                val: crate::support::Aligned128(converted),
-                                simd: token,
-                            }
-                        };
-                        token.combine_u8x16(shuffle_bytes_low_6, shuffle_bytes_high_7)
-                    };
-                    let shuffle_bytes_high_3 = {
-                        let (shuffle_indices_low_8, shuffle_indices_high_9) =
-                            token.split_u64x4(shuffle_indices_high_1);
-                        let shuffle_bytes_low_10 = {
-                            let indices = (shuffle_indices_low_8).val.0;
-                            let outside = v128_and(indices, u64x2_splat(18446744073709551608u64));
-                            let negated = i64x2_sub(u64x2_splat(0), outside);
-                            let nonzero = v128_or(outside, negated);
-                            let invalid = i64x2_shr(nonzero, 63);
-                            let indices = v128_bitselect(u64x2_splat(8u64), indices, invalid);
-                            let converted = i64x2_add(
-                                i64x2_mul(indices, i64x2_splat(578721382704613384i64)),
-                                i64x2_splat(506097522914230528i64),
-                            );
-                            u8x16 {
-                                val: crate::support::Aligned128(converted),
-                                simd: token,
-                            }
-                        };
-                        let shuffle_bytes_high_11 = {
-                            let indices = (shuffle_indices_high_9).val.0;
-                            let outside = v128_and(indices, u64x2_splat(18446744073709551608u64));
-                            let negated = i64x2_sub(u64x2_splat(0), outside);
-                            let nonzero = v128_or(outside, negated);
-                            let invalid = i64x2_shr(nonzero, 63);
-                            let indices = v128_bitselect(u64x2_splat(8u64), indices, invalid);
-                            let converted = i64x2_add(
-                                i64x2_mul(indices, i64x2_splat(578721382704613384i64)),
-                                i64x2_splat(506097522914230528i64),
-                            );
-                            u8x16 {
-                                val: crate::support::Aligned128(converted),
-                                simd: token,
-                            }
-                        };
-                        token.combine_u8x16(shuffle_bytes_low_10, shuffle_bytes_high_11)
-                    };
-                    token.combine_u8x32(shuffle_bytes_low_2, shuffle_bytes_high_3)
+        let byte_indices = {
+            let (shuffle_indices_low_0, shuffle_indices_high_1) = self.split_u64x8(indices);
+            let shuffle_bytes_low_2 = {
+                let (shuffle_indices_low_4, shuffle_indices_high_5) =
+                    self.split_u64x4(shuffle_indices_low_0);
+                let shuffle_bytes_low_6 = {
+                    let indices = (shuffle_indices_low_4).val.0;
+                    let outside = v128_and(indices, u64x2_splat(18446744073709551608u64));
+                    let negated = i64x2_sub(u64x2_splat(0), outside);
+                    let nonzero = v128_or(outside, negated);
+                    let invalid = i64x2_shr(nonzero, 63);
+                    let indices = v128_bitselect(u64x2_splat(8u64), indices, invalid);
+                    let converted = i64x2_add(
+                        i64x2_mul(indices, i64x2_splat(578721382704613384i64)),
+                        i64x2_splat(506097522914230528i64),
+                    );
+                    u8x16 {
+                        val: crate::support::Aligned128(converted),
+                        simd: self,
+                    }
                 };
-                Bytes::from_bytes(token.swizzle_dyn_precise_u8x64(Bytes::to_bytes(a), byte_indices))
-            }
-        );
-        kernel(self, a, indices)
+                let shuffle_bytes_high_7 = {
+                    let indices = (shuffle_indices_high_5).val.0;
+                    let outside = v128_and(indices, u64x2_splat(18446744073709551608u64));
+                    let negated = i64x2_sub(u64x2_splat(0), outside);
+                    let nonzero = v128_or(outside, negated);
+                    let invalid = i64x2_shr(nonzero, 63);
+                    let indices = v128_bitselect(u64x2_splat(8u64), indices, invalid);
+                    let converted = i64x2_add(
+                        i64x2_mul(indices, i64x2_splat(578721382704613384i64)),
+                        i64x2_splat(506097522914230528i64),
+                    );
+                    u8x16 {
+                        val: crate::support::Aligned128(converted),
+                        simd: self,
+                    }
+                };
+                self.combine_u8x16(shuffle_bytes_low_6, shuffle_bytes_high_7)
+            };
+            let shuffle_bytes_high_3 = {
+                let (shuffle_indices_low_8, shuffle_indices_high_9) =
+                    self.split_u64x4(shuffle_indices_high_1);
+                let shuffle_bytes_low_10 = {
+                    let indices = (shuffle_indices_low_8).val.0;
+                    let outside = v128_and(indices, u64x2_splat(18446744073709551608u64));
+                    let negated = i64x2_sub(u64x2_splat(0), outside);
+                    let nonzero = v128_or(outside, negated);
+                    let invalid = i64x2_shr(nonzero, 63);
+                    let indices = v128_bitselect(u64x2_splat(8u64), indices, invalid);
+                    let converted = i64x2_add(
+                        i64x2_mul(indices, i64x2_splat(578721382704613384i64)),
+                        i64x2_splat(506097522914230528i64),
+                    );
+                    u8x16 {
+                        val: crate::support::Aligned128(converted),
+                        simd: self,
+                    }
+                };
+                let shuffle_bytes_high_11 = {
+                    let indices = (shuffle_indices_high_9).val.0;
+                    let outside = v128_and(indices, u64x2_splat(18446744073709551608u64));
+                    let negated = i64x2_sub(u64x2_splat(0), outside);
+                    let nonzero = v128_or(outside, negated);
+                    let invalid = i64x2_shr(nonzero, 63);
+                    let indices = v128_bitselect(u64x2_splat(8u64), indices, invalid);
+                    let converted = i64x2_add(
+                        i64x2_mul(indices, i64x2_splat(578721382704613384i64)),
+                        i64x2_splat(506097522914230528i64),
+                    );
+                    u8x16 {
+                        val: crate::support::Aligned128(converted),
+                        simd: self,
+                    }
+                };
+                self.combine_u8x16(shuffle_bytes_low_10, shuffle_bytes_high_11)
+            };
+            self.combine_u8x32(shuffle_bytes_low_2, shuffle_bytes_high_3)
+        };
+        Bytes::from_bytes(self.swizzle_dyn_precise_u8x64(Bytes::to_bytes(a), byte_indices))
     }
     #[inline(always)]
     fn simd_ne_u64x8(self, a: u64x8<Self>, b: u64x8<Self>) -> mask64x8<Self> {
