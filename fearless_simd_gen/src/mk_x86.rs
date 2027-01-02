@@ -13,7 +13,7 @@ use crate::generic::{
     generic_mask_from_vector, generic_mask_set, generic_mask_to_vector, generic_op,
     generic_op_name, generic_round, generic_saturating_abs_neg, generic_to_degrees_radians,
     integer_lane_mask_rotate, integer_lane_mask_splat_arg, recursive_swizzle_dyn_precise_body,
-    reverse_method, reverse_vector_mask_method, shuffle_to_swizzle_method,
+    reverse_method, reverse_vector_mask_method,
 };
 use crate::level::Level;
 use crate::ops::{
@@ -1349,93 +1349,12 @@ fn expand_16_control(block_bits: TokenStream) -> TokenStream {
     }
 }
 
-/// Convert 16-bit element indices into byte indices for an AVX2 shuffle.
+/// Convert 64-bit element indices into byte indices for an SSE4.2 shuffle.
 ///
-/// AVX2 has native unsigned 16-bit minimum and packed 16-bit multiply, so each index is
-/// clamped (when precise) and converted to two byte indices with two vector instructions.
-fn avx2_shuffle_16_indices(
-    vec_ty: &VecType,
-    indices: &TokenStream,
-    precise: bool,
-    total_len: usize,
-    token: &Ident,
-    counter: &mut usize,
-) -> TokenStream {
-    if vec_ty.n_bits() > 256 {
-        let index_ty = vec_ty.cast(ScalarType::Unsigned);
-        let half_ty = VecType::new(ScalarType::Unsigned, 16, vec_ty.len / 2);
-        let half_bytes_ty = VecType::new(ScalarType::Unsigned, 8, vec_ty.bytes_ty().len / 2);
-        let split = generic_op_name("split", &index_ty);
-        let combine = generic_op_name("combine", &half_bytes_ty);
-        let low = format_ident!("shuffle_indices_low_{}", *counter);
-        *counter += 1;
-        let high = format_ident!("shuffle_indices_high_{}", *counter);
-        *counter += 1;
-        let low_bytes = format_ident!("shuffle_bytes_low_{}", *counter);
-        *counter += 1;
-        let high_bytes = format_ident!("shuffle_bytes_high_{}", *counter);
-        *counter += 1;
-        let low_converted = avx2_shuffle_16_indices(
-            &half_ty,
-            &quote! { #low },
-            precise,
-            total_len,
-            token,
-            counter,
-        );
-        let high_converted = avx2_shuffle_16_indices(
-            &half_ty,
-            &quote! { #high },
-            precise,
-            total_len,
-            token,
-            counter,
-        );
-        return quote! {{
-            let (#low, #high) = #token.#split(#indices);
-            let #low_bytes = #low_converted;
-            let #high_bytes = #high_converted;
-            #token.#combine(#low_bytes, #high_bytes)
-        }};
-    }
-
-    let index_ty = vec_ty.cast(ScalarType::Unsigned);
-    let index_name = index_ty.rust();
-    let index_wrapper = index_ty.aligned_wrapper();
-    let min = intrinsic_ident("min", "epu16", vec_ty.n_bits());
-    let mul = intrinsic_ident("mullo", "epi16", vec_ty.n_bits());
-    let add = intrinsic_ident("add", "epi16", vec_ty.n_bits());
-    let set1 = intrinsic_ident("set1", "epi16", vec_ty.n_bits());
-    let clamped = if precise {
-        let len = Literal::i16_suffixed(i16::try_from(total_len).unwrap());
-        quote! { let indices = #min(indices, #set1(#len)); }
-    } else {
-        TokenStream::new()
-    };
-    let coefficient = Literal::i16_suffixed(0x0202);
-    let offsets = Literal::i16_suffixed(0x0100);
-    quote! {{
-        let indices = (#indices).val.0;
-        #clamped
-        let converted = #add(
-            #mul(indices, #set1(#coefficient)),
-            #set1(#offsets),
-        );
-        let converted = #index_name {
-            val: #index_wrapper(converted),
-            simd: #token,
-        };
-        Bytes::to_bytes(converted)
-    }}
-}
-
-/// Convert element indices into byte indices for an SSE4.2 shuffle.
-///
-/// The 16/32-bit paths use packed multiply-add with native packed minimum for the precise
-/// clamp. The 64-bit path has no packed multiply or unsigned minimum, so it replicates each
-/// lane's low byte with PSHUFB, scales pairs of bytes with a 16-bit shift, and uses a bitmask
-/// comparison plus blend for the precise clamp.
-fn sse42_shuffle_indices(
+/// SSE4.2 has no packed 64-bit multiply or unsigned minimum, so it replicates each lane's low
+/// byte with PSHUFB, scales pairs of bytes with a 16-bit shift, and uses a bitmask comparison
+/// plus blend for the precise clamp.
+fn sse42_shuffle_u64_indices(
     vec_ty: &VecType,
     indices: &TokenStream,
     precise: bool,
@@ -1457,7 +1376,7 @@ fn sse42_shuffle_indices(
         *counter += 1;
         let high_bytes = format_ident!("shuffle_bytes_high_{}", *counter);
         *counter += 1;
-        let low_converted = sse42_shuffle_indices(
+        let low_converted = sse42_shuffle_u64_indices(
             &half_ty,
             &quote! { #low },
             precise,
@@ -1465,7 +1384,7 @@ fn sse42_shuffle_indices(
             token,
             counter,
         );
-        let high_converted = sse42_shuffle_indices(
+        let high_converted = sse42_shuffle_u64_indices(
             &half_ty,
             &quote! { #high },
             precise,
@@ -1481,98 +1400,39 @@ fn sse42_shuffle_indices(
         }};
     }
 
-    let width = vec_ty.scalar_bits / 8;
-    if width == 1 {
-        return indices.clone();
-    }
-
-    let index_ty = vec_ty.cast(ScalarType::Unsigned);
-    let index_name = index_ty.rust();
-    let index_wrapper = index_ty.aligned_wrapper();
+    assert_eq!(vec_ty.scalar_bits, 64);
     let bytes_ty = vec_ty.bytes_ty();
     let bytes_name = bytes_ty.rust();
     let bytes_wrapper = bytes_ty.aligned_wrapper();
 
     let clamped = if precise {
-        match width {
-            2 => {
-                let len = Literal::i16_suffixed(i16::try_from(total_len).unwrap());
-                quote! {
-                    let indices = _mm_min_epu16(indices, _mm_set1_epi16(#len));
-                }
-            }
-            4 => {
-                let len = Literal::i32_suffixed(i32::try_from(total_len).unwrap());
-                quote! {
-                    let indices = _mm_min_epu32(indices, _mm_set1_epi32(#len));
-                }
-            }
-            8 => {
-                let invalid_mask = Literal::i64_suffixed(!i64::try_from(total_len - 1).unwrap());
-                let sentinel = Literal::i64_suffixed(i64::try_from(total_len).unwrap());
-                quote! {
-                    let outside = _mm_and_si128(indices, _mm_set1_epi64x(#invalid_mask));
-                    let valid = _mm_cmpeq_epi64(outside, _mm_setzero_si128());
-                    let indices = _mm_blendv_epi8(_mm_set1_epi64x(#sentinel), indices, valid);
-                }
-            }
-            _ => unreachable!(),
+        let invalid_mask = Literal::i64_suffixed(!i64::try_from(total_len - 1).unwrap());
+        let sentinel = Literal::i64_suffixed(i64::try_from(total_len).unwrap());
+        quote! {
+            let outside = _mm_and_si128(indices, _mm_set1_epi64x(#invalid_mask));
+            let valid = _mm_cmpeq_epi64(outside, _mm_setzero_si128());
+            let indices = _mm_blendv_epi8(_mm_set1_epi64x(#sentinel), indices, valid);
         }
     } else {
         TokenStream::new()
     };
 
-    let conversion = match width {
-        2 => {
-            let coefficient = Literal::i16_suffixed(0x0202);
-            let offsets = Literal::i16_suffixed(0x0100);
-            quote! {
-                let converted = _mm_add_epi16(
-                    _mm_mullo_epi16(indices, _mm_set1_epi16(#coefficient)),
-                    _mm_set1_epi16(#offsets),
-                );
-                let converted = #index_name {
-                    val: #index_wrapper(converted),
-                    simd: #token,
-                };
-                Bytes::to_bytes(converted)
-            }
+    let replicate_control = (0..16)
+        .map(|i| if i < 8 { 0_u8 } else { 8_u8 })
+        .map(|b| Literal::i8_suffixed(i8::try_from(b).unwrap()));
+    let offsets = (0..16)
+        .map(|i| (i % 8) as u8)
+        .map(|b| Literal::i8_suffixed(i8::try_from(b).unwrap()));
+    let conversion = quote! {
+        let replicate_control = _mm_setr_epi8(#(#replicate_control),*);
+        let offsets = _mm_setr_epi8(#(#offsets),*);
+        let replicated = _mm_shuffle_epi8(indices, replicate_control);
+        let scaled = _mm_slli_epi16::<3>(replicated);
+        let converted = _mm_add_epi8(scaled, offsets);
+        #bytes_name {
+            val: #bytes_wrapper(converted),
+            simd: #token,
         }
-        4 => {
-            let coefficient = Literal::i32_suffixed(0x0404_0404);
-            let offsets = Literal::i32_suffixed(0x0302_0100);
-            quote! {
-                let converted = _mm_add_epi32(
-                    _mm_mullo_epi32(indices, _mm_set1_epi32(#coefficient)),
-                    _mm_set1_epi32(#offsets),
-                );
-                let converted = #index_name {
-                    val: #index_wrapper(converted),
-                    simd: #token,
-                };
-                Bytes::to_bytes(converted)
-            }
-        }
-        8 => {
-            let replicate_control = (0..16)
-                .map(|i| if i < 8 { 0_u8 } else { 8_u8 })
-                .map(|b| Literal::i8_suffixed(i8::try_from(b).unwrap()));
-            let offsets = (0..16)
-                .map(|i| (i % 8) as u8)
-                .map(|b| Literal::i8_suffixed(i8::try_from(b).unwrap()));
-            quote! {
-                let replicate_control = _mm_setr_epi8(#(#replicate_control),*);
-                let offsets = _mm_setr_epi8(#(#offsets),*);
-                let replicated = _mm_shuffle_epi8(indices, replicate_control);
-                let scaled = _mm_slli_epi16::<3>(replicated);
-                let converted = _mm_add_epi8(scaled, offsets);
-                #bytes_name {
-                    val: #bytes_wrapper(converted),
-                    simd: #token,
-                }
-            }
-        }
-        _ => unreachable!(),
     };
 
     quote! {{
@@ -5860,36 +5720,6 @@ impl X86 {
         })
     }
 
-    pub(crate) fn handle_avx2_shuffle_16(&self, op: Op, vec_ty: &VecType) -> TokenStream {
-        let precise = matches!(op.sig, OpSig::ShuffleDynPrecise);
-        let bytes_ty = vec_ty.bytes_ty();
-        let swizzle = generic_op_name(
-            if precise {
-                "swizzle_dyn_precise"
-            } else {
-                "swizzle_dyn"
-            },
-            &bytes_ty,
-        );
-        let total_len = vec_ty.len;
-
-        self.kernel_method(op, vec_ty, |token| {
-            let mut counter = 0;
-            let byte_indices = avx2_shuffle_16_indices(
-                vec_ty,
-                &quote! { indices },
-                precise,
-                total_len,
-                token,
-                &mut counter,
-            );
-            quote! {
-                let byte_indices = #byte_indices;
-                Bytes::from_bytes(token.#swizzle(Bytes::to_bytes(a), byte_indices))
-            }
-        })
-    }
-
     pub(crate) fn handle_sse42_shuffle_dyn(&self, op: Op, vec_ty: &VecType) -> TokenStream {
         let precise = matches!(op.sig, OpSig::ShuffleDynPrecise);
         if vec_ty.scalar_bits == 64 && vec_ty.len == 2 {
@@ -5931,6 +5761,10 @@ impl X86 {
                 }
             });
         }
+        if vec_ty.scalar_bits != 64 {
+            // Portable trait default: forward to the byte swizzle with computed byte indices.
+            return TokenStream::new();
+        }
         let bytes_ty = vec_ty.bytes_ty();
         let swizzle = generic_op_name(
             if precise {
@@ -5944,7 +5778,7 @@ impl X86 {
 
         self.kernel_method(op, vec_ty, |token| {
             let mut counter = 0;
-            let byte_indices = sse42_shuffle_indices(
+            let byte_indices = sse42_shuffle_u64_indices(
                 vec_ty,
                 &quote! { indices },
                 precise,
@@ -5966,12 +5800,6 @@ impl X86 {
         if *self == Self::Sse4_2 {
             return self.handle_sse42_shuffle_dyn(op, vec_ty);
         }
-        if *self == Self::Avx2 && vec_ty.scalar_bits == 16 {
-            return self.handle_avx2_shuffle_16(op, vec_ty);
-        }
-        if *self == Self::Avx2 && vec_ty.scalar_bits == 8 {
-            return shuffle_to_swizzle_method(&op, vec_ty);
-        }
         if *self == Self::Avx2 && matches!(vec_ty.scalar_bits, 32 | 64) && vec_ty.n_bits() == 512 {
             return self.handle_avx2_shuffle_wide(op, vec_ty);
         }
@@ -5987,7 +5815,8 @@ impl X86 {
             _ => false,
         };
         if !native {
-            return shuffle_to_swizzle_method(&op, vec_ty);
+            // Portable trait default: forward to the byte swizzle with computed byte indices.
+            return TokenStream::new();
         }
 
         let precise = matches!(op.sig, OpSig::ShuffleDynPrecise);

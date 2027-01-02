@@ -424,12 +424,12 @@ fn saturating_add_sub_method(op: Op, vec_ty: &VecType, arithmetic: SaturatingOp)
     }
 }
 
-/// Convert element indices into byte indices for a WASM shuffle.
+/// Convert 64-bit element indices into byte indices for a WASM shuffle.
 ///
-/// WebAssembly has packed multiply for every lane width, so all widths use the same
-/// multiply-and-add conversion. The precise 64-bit clamp uses an unsigned-validity bitmask
-/// because WebAssembly has no unsigned `i64x2` comparison.
-fn wasm_shuffle_indices(
+/// WebAssembly has packed 64-bit multiply, but no unsigned `i64x2` comparison, so the precise
+/// clamp propagates whether any bit above the lane index bits is set into the sign bit with
+/// arithmetic instead.
+fn wasm_shuffle_u64_indices(
     vec_ty: &VecType,
     indices: &TokenStream,
     precise: bool,
@@ -451,7 +451,7 @@ fn wasm_shuffle_indices(
         *counter += 1;
         let high_bytes = format_ident!("shuffle_bytes_high_{}", *counter);
         *counter += 1;
-        let low_converted = wasm_shuffle_indices(
+        let low_converted = wasm_shuffle_u64_indices(
             &half_ty,
             &quote! { #low },
             precise,
@@ -459,7 +459,7 @@ fn wasm_shuffle_indices(
             token,
             counter,
         );
-        let high_converted = wasm_shuffle_indices(
+        let high_converted = wasm_shuffle_u64_indices(
             &half_ty,
             &quote! { #high },
             precise,
@@ -475,98 +475,39 @@ fn wasm_shuffle_indices(
         }};
     }
 
-    let width = vec_ty.scalar_bits / 8;
-    if width == 1 {
-        return indices.clone();
-    }
-
-    let index_ty = vec_ty.cast(ScalarType::Unsigned);
-    let index_name = index_ty.rust();
-    let index_wrapper = index_ty.aligned_wrapper();
+    assert_eq!(vec_ty.scalar_bits, 64);
     let bytes_ty = vec_ty.bytes_ty();
     let bytes_name = bytes_ty.rust();
     let bytes_wrapper = bytes_ty.aligned_wrapper();
 
     let clamped = if precise {
-        match width {
-            2 => {
-                let len = Literal::u16_suffixed(u16::try_from(total_len).unwrap());
-                quote! {
-                    let indices = u16x8_min(indices, u16x8_splat(#len));
-                }
-            }
-            4 => {
-                let len = Literal::u32_suffixed(u32::try_from(total_len).unwrap());
-                quote! {
-                    let indices = u32x4_min(indices, u32x4_splat(#len));
-                }
-            }
-            8 => {
-                let invalid_mask = Literal::u64_suffixed(!((total_len - 1) as u64));
-                let sentinel = Literal::u64_suffixed(total_len as u64);
-                // WebAssembly SIMD has no 64-bit lane comparison, so i64x2_eq
-                // scalarizes into per-lane extracts. Propagate whether any bit above
-                // the lane index bits is set into the sign bit with arithmetic instead.
-                quote! {
-                    let outside = v128_and(indices, u64x2_splat(#invalid_mask));
-                    let negated = i64x2_sub(u64x2_splat(0), outside);
-                    let nonzero = v128_or(outside, negated);
-                    let invalid = i64x2_shr(nonzero, 63);
-                    let indices = v128_bitselect(u64x2_splat(#sentinel), indices, invalid);
-                }
-            }
-            _ => unreachable!(),
+        let invalid_mask = Literal::u64_suffixed(!((total_len - 1) as u64));
+        let sentinel = Literal::u64_suffixed(total_len as u64);
+        // WebAssembly SIMD has no 64-bit lane comparison, so i64x2_eq
+        // scalarizes into per-lane extracts. Propagate whether any bit above
+        // the lane index bits is set into the sign bit with arithmetic instead.
+        quote! {
+            let outside = v128_and(indices, u64x2_splat(#invalid_mask));
+            let negated = i64x2_sub(u64x2_splat(0), outside);
+            let nonzero = v128_or(outside, negated);
+            let invalid = i64x2_shr(nonzero, 63);
+            let indices = v128_bitselect(u64x2_splat(#sentinel), indices, invalid);
         }
     } else {
         TokenStream::new()
     };
 
-    let conversion = match width {
-        2 => {
-            let coefficient = Literal::u16_suffixed(0x0202);
-            let offsets = Literal::u16_suffixed(0x0100);
-            quote! {
-                let converted = u16x8_add(
-                    u16x8_mul(indices, u16x8_splat(#coefficient)),
-                    u16x8_splat(#offsets),
-                );
-                let converted = #index_name {
-                    val: #index_wrapper(converted),
-                    simd: #token,
-                };
-                Bytes::to_bytes(converted)
-            }
+    let coefficient = Literal::i64_suffixed(0x0808_0808_0808_0808);
+    let offsets = Literal::i64_suffixed(0x0706_0504_0302_0100);
+    let conversion = quote! {
+        let converted = i64x2_add(
+            i64x2_mul(indices, i64x2_splat(#coefficient)),
+            i64x2_splat(#offsets),
+        );
+        #bytes_name {
+            val: #bytes_wrapper(converted),
+            simd: #token,
         }
-        4 => {
-            let coefficient = Literal::u32_suffixed(0x0404_0404);
-            let offsets = Literal::u32_suffixed(0x0302_0100);
-            quote! {
-                let converted = u32x4_add(
-                    u32x4_mul(indices, u32x4_splat(#coefficient)),
-                    u32x4_splat(#offsets),
-                );
-                let converted = #index_name {
-                    val: #index_wrapper(converted),
-                    simd: #token,
-                };
-                Bytes::to_bytes(converted)
-            }
-        }
-        8 => {
-            let coefficient = Literal::i64_suffixed(0x0808_0808_0808_0808);
-            let offsets = Literal::i64_suffixed(0x0706_0504_0302_0100);
-            quote! {
-                let converted = i64x2_add(
-                    i64x2_mul(indices, i64x2_splat(#coefficient)),
-                    i64x2_splat(#offsets),
-                );
-                #bytes_name {
-                    val: #bytes_wrapper(converted),
-                    simd: #token,
-                }
-            }
-        }
-        _ => unreachable!(),
     };
 
     quote! {{
@@ -1371,7 +1312,12 @@ impl Level for WasmSimd128 {
             },
             OpSig::ShuffleDyn | OpSig::ShuffleDynPrecise => {
                 let precise = matches!(sig, OpSig::ShuffleDynPrecise);
-                if vec_ty.scalar_bits == 64 && vec_ty.len == 2 {
+                if vec_ty.scalar_bits != 64 {
+                    // Portable trait default: forward to the byte swizzle with computed
+                    // byte indices.
+                    return TokenStream::new();
+                }
+                if vec_ty.len == 2 {
                     let level = self.token();
                     return self.kernel_method(op, vec_ty, |_| {
                         let select = quote! {
@@ -1422,7 +1368,7 @@ impl Level for WasmSimd128 {
                 let total_len = vec_ty.len;
                 self.kernel_method(op, vec_ty, |token| {
                     let mut counter = 0;
-                    let byte_indices = wasm_shuffle_indices(
+                    let byte_indices = wasm_shuffle_u64_indices(
                         vec_ty,
                         &quote! { indices },
                         precise,

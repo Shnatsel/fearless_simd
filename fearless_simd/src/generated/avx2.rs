@@ -1555,16 +1555,6 @@ impl Simd for Avx2 {
         kernel(self, a, indices)
     }
     #[inline(always)]
-    fn shuffle_dyn_u8x16(self, a: u8x16<Self>, indices: u8x16<Self>) -> u8x16<Self> {
-        let byte_indices = Bytes::to_bytes(indices);
-        Bytes::from_bytes(self.swizzle_dyn_u8x16(Bytes::to_bytes(a), byte_indices))
-    }
-    #[inline(always)]
-    fn shuffle_dyn_precise_u8x16(self, a: u8x16<Self>, indices: u8x16<Self>) -> u8x16<Self> {
-        let byte_indices = Bytes::to_bytes(indices);
-        Bytes::from_bytes(self.swizzle_dyn_precise_u8x16(Bytes::to_bytes(a), byte_indices))
-    }
-    #[inline(always)]
     fn concat_swizzle_dyn_u8x16(
         self,
         a: u8x16<Self>,
@@ -3215,51 +3205,6 @@ impl Simd for Avx2 {
             val: crate::support::Aligned128(result),
             simd: self,
         })
-    }
-    #[inline(always)]
-    fn shuffle_dyn_u16x8(self, a: u16x8<Self>, indices: u16x8<Self>) -> u16x8<Self> {
-        crate::kernel!(
-            #[inline(always)]
-            fn kernel(token: Avx2, a: u16x8<Avx2>, indices: u16x8<Avx2>) -> u16x8<Avx2> {
-                let byte_indices = {
-                    let indices = (indices).val.0;
-                    let converted = _mm_add_epi16(
-                        _mm_mullo_epi16(indices, _mm_set1_epi16(514i16)),
-                        _mm_set1_epi16(256i16),
-                    );
-                    let converted = u16x8 {
-                        val: crate::support::Aligned128(converted),
-                        simd: token,
-                    };
-                    Bytes::to_bytes(converted)
-                };
-                Bytes::from_bytes(token.swizzle_dyn_u8x16(Bytes::to_bytes(a), byte_indices))
-            }
-        );
-        kernel(self, a, indices)
-    }
-    #[inline(always)]
-    fn shuffle_dyn_precise_u16x8(self, a: u16x8<Self>, indices: u16x8<Self>) -> u16x8<Self> {
-        crate::kernel!(
-            #[inline(always)]
-            fn kernel(token: Avx2, a: u16x8<Avx2>, indices: u16x8<Avx2>) -> u16x8<Avx2> {
-                let byte_indices = {
-                    let indices = (indices).val.0;
-                    let indices = _mm_min_epu16(indices, _mm_set1_epi16(8i16));
-                    let converted = _mm_add_epi16(
-                        _mm_mullo_epi16(indices, _mm_set1_epi16(514i16)),
-                        _mm_set1_epi16(256i16),
-                    );
-                    let converted = u16x8 {
-                        val: crate::support::Aligned128(converted),
-                        simd: token,
-                    };
-                    Bytes::to_bytes(converted)
-                };
-                Bytes::from_bytes(token.swizzle_dyn_precise_u8x16(Bytes::to_bytes(a), byte_indices))
-            }
-        );
-        kernel(self, a, indices)
     }
     #[inline(always)]
     fn count_ones_u16x8(self, a: u16x8<Self>) -> u16x8<Self> {
@@ -9110,16 +9055,6 @@ impl Simd for Avx2 {
         kernel(self, a, indices)
     }
     #[inline(always)]
-    fn shuffle_dyn_u8x32(self, a: u8x32<Self>, indices: u8x32<Self>) -> u8x32<Self> {
-        let byte_indices = Bytes::to_bytes(indices);
-        Bytes::from_bytes(self.swizzle_dyn_u8x32(Bytes::to_bytes(a), byte_indices))
-    }
-    #[inline(always)]
-    fn shuffle_dyn_precise_u8x32(self, a: u8x32<Self>, indices: u8x32<Self>) -> u8x32<Self> {
-        let byte_indices = Bytes::to_bytes(indices);
-        Bytes::from_bytes(self.swizzle_dyn_precise_u8x32(Bytes::to_bytes(a), byte_indices))
-    }
-    #[inline(always)]
     fn concat_swizzle_dyn_u8x32(
         self,
         a: u8x32<Self>,
@@ -10838,51 +10773,6 @@ impl Simd for Avx2 {
             val: crate::support::Aligned256(result),
             simd: self,
         })
-    }
-    #[inline(always)]
-    fn shuffle_dyn_u16x16(self, a: u16x16<Self>, indices: u16x16<Self>) -> u16x16<Self> {
-        crate::kernel!(
-            #[inline(always)]
-            fn kernel(token: Avx2, a: u16x16<Avx2>, indices: u16x16<Avx2>) -> u16x16<Avx2> {
-                let byte_indices = {
-                    let indices = (indices).val.0;
-                    let converted = _mm256_add_epi16(
-                        _mm256_mullo_epi16(indices, _mm256_set1_epi16(514i16)),
-                        _mm256_set1_epi16(256i16),
-                    );
-                    let converted = u16x16 {
-                        val: crate::support::Aligned256(converted),
-                        simd: token,
-                    };
-                    Bytes::to_bytes(converted)
-                };
-                Bytes::from_bytes(token.swizzle_dyn_u8x32(Bytes::to_bytes(a), byte_indices))
-            }
-        );
-        kernel(self, a, indices)
-    }
-    #[inline(always)]
-    fn shuffle_dyn_precise_u16x16(self, a: u16x16<Self>, indices: u16x16<Self>) -> u16x16<Self> {
-        crate::kernel!(
-            #[inline(always)]
-            fn kernel(token: Avx2, a: u16x16<Avx2>, indices: u16x16<Avx2>) -> u16x16<Avx2> {
-                let byte_indices = {
-                    let indices = (indices).val.0;
-                    let indices = _mm256_min_epu16(indices, _mm256_set1_epi16(16i16));
-                    let converted = _mm256_add_epi16(
-                        _mm256_mullo_epi16(indices, _mm256_set1_epi16(514i16)),
-                        _mm256_set1_epi16(256i16),
-                    );
-                    let converted = u16x16 {
-                        val: crate::support::Aligned256(converted),
-                        simd: token,
-                    };
-                    Bytes::to_bytes(converted)
-                };
-                Bytes::from_bytes(token.swizzle_dyn_precise_u8x32(Bytes::to_bytes(a), byte_indices))
-            }
-        );
-        kernel(self, a, indices)
     }
     #[inline(always)]
     fn count_ones_u16x16(self, a: u16x16<Self>) -> u16x16<Self> {
@@ -15624,16 +15514,6 @@ impl Simd for Avx2 {
         kernel(self, a, indices)
     }
     #[inline(always)]
-    fn shuffle_dyn_u8x64(self, a: u8x64<Self>, indices: u8x64<Self>) -> u8x64<Self> {
-        let byte_indices = Bytes::to_bytes(indices);
-        Bytes::from_bytes(self.swizzle_dyn_u8x64(Bytes::to_bytes(a), byte_indices))
-    }
-    #[inline(always)]
-    fn shuffle_dyn_precise_u8x64(self, a: u8x64<Self>, indices: u8x64<Self>) -> u8x64<Self> {
-        let byte_indices = Bytes::to_bytes(indices);
-        Bytes::from_bytes(self.swizzle_dyn_precise_u8x64(Bytes::to_bytes(a), byte_indices))
-    }
-    #[inline(always)]
     fn concat_swizzle_dyn_u8x64(
         self,
         a: u8x64<Self>,
@@ -16380,86 +16260,6 @@ impl Simd for Avx2 {
             val: crate::support::Aligned512(result),
             simd: self,
         })
-    }
-    #[inline(always)]
-    fn shuffle_dyn_u16x32(self, a: u16x32<Self>, indices: u16x32<Self>) -> u16x32<Self> {
-        crate::kernel!(
-            #[inline(always)]
-            fn kernel(token: Avx2, a: u16x32<Avx2>, indices: u16x32<Avx2>) -> u16x32<Avx2> {
-                let byte_indices = {
-                    let (shuffle_indices_low_0, shuffle_indices_high_1) =
-                        token.split_u16x32(indices);
-                    let shuffle_bytes_low_2 = {
-                        let indices = (shuffle_indices_low_0).val.0;
-                        let converted = _mm256_add_epi16(
-                            _mm256_mullo_epi16(indices, _mm256_set1_epi16(514i16)),
-                            _mm256_set1_epi16(256i16),
-                        );
-                        let converted = u16x16 {
-                            val: crate::support::Aligned256(converted),
-                            simd: token,
-                        };
-                        Bytes::to_bytes(converted)
-                    };
-                    let shuffle_bytes_high_3 = {
-                        let indices = (shuffle_indices_high_1).val.0;
-                        let converted = _mm256_add_epi16(
-                            _mm256_mullo_epi16(indices, _mm256_set1_epi16(514i16)),
-                            _mm256_set1_epi16(256i16),
-                        );
-                        let converted = u16x16 {
-                            val: crate::support::Aligned256(converted),
-                            simd: token,
-                        };
-                        Bytes::to_bytes(converted)
-                    };
-                    token.combine_u8x32(shuffle_bytes_low_2, shuffle_bytes_high_3)
-                };
-                Bytes::from_bytes(token.swizzle_dyn_u8x64(Bytes::to_bytes(a), byte_indices))
-            }
-        );
-        kernel(self, a, indices)
-    }
-    #[inline(always)]
-    fn shuffle_dyn_precise_u16x32(self, a: u16x32<Self>, indices: u16x32<Self>) -> u16x32<Self> {
-        crate::kernel!(
-            #[inline(always)]
-            fn kernel(token: Avx2, a: u16x32<Avx2>, indices: u16x32<Avx2>) -> u16x32<Avx2> {
-                let byte_indices = {
-                    let (shuffle_indices_low_0, shuffle_indices_high_1) =
-                        token.split_u16x32(indices);
-                    let shuffle_bytes_low_2 = {
-                        let indices = (shuffle_indices_low_0).val.0;
-                        let indices = _mm256_min_epu16(indices, _mm256_set1_epi16(32i16));
-                        let converted = _mm256_add_epi16(
-                            _mm256_mullo_epi16(indices, _mm256_set1_epi16(514i16)),
-                            _mm256_set1_epi16(256i16),
-                        );
-                        let converted = u16x16 {
-                            val: crate::support::Aligned256(converted),
-                            simd: token,
-                        };
-                        Bytes::to_bytes(converted)
-                    };
-                    let shuffle_bytes_high_3 = {
-                        let indices = (shuffle_indices_high_1).val.0;
-                        let indices = _mm256_min_epu16(indices, _mm256_set1_epi16(32i16));
-                        let converted = _mm256_add_epi16(
-                            _mm256_mullo_epi16(indices, _mm256_set1_epi16(514i16)),
-                            _mm256_set1_epi16(256i16),
-                        );
-                        let converted = u16x16 {
-                            val: crate::support::Aligned256(converted),
-                            simd: token,
-                        };
-                        Bytes::to_bytes(converted)
-                    };
-                    token.combine_u8x32(shuffle_bytes_low_2, shuffle_bytes_high_3)
-                };
-                Bytes::from_bytes(token.swizzle_dyn_precise_u8x64(Bytes::to_bytes(a), byte_indices))
-            }
-        );
-        kernel(self, a, indices)
     }
     #[inline(always)]
     fn split_u16x32(self, a: u16x32<Self>) -> (u16x16<Self>, u16x16<Self>) {

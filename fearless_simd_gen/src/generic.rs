@@ -67,6 +67,14 @@ pub(crate) fn byte_swizzle_op(op: &Op, vec_ty: &VecType) -> TokenStream {
     }
 }
 
+/// Return true when an unsigned lane shuffle should use the portable
+/// shuffle-to-byte-swizzle implementation in the `Simd` trait.
+pub(crate) fn shuffle_uses_to_swizzle_default(op: Op, ty: &VecType) -> bool {
+    matches!(op.sig, OpSig::ShuffleDyn | OpSig::ShuffleDynPrecise)
+        && ty.scalar == ScalarType::Unsigned
+        && matches!(ty.scalar_bits, 8 | 16 | 32)
+}
+
 /// Implement a lane shuffle by converting element indices into byte indices and forwarding to
 /// the byte-vector swizzle operation.
 ///
@@ -74,14 +82,13 @@ pub(crate) fn byte_swizzle_op(op: &Op, vec_ty: &VecType) -> TokenStream {
 /// `W` bytes of the lane, and offset by `0..W`. Precise out-of-range indices are clamped to the
 /// lane count first, so their resulting byte indices are all out of range and the precise byte
 /// swizzle zeros the entire lane.
-pub(crate) fn shuffle_to_swizzle_method(op: &Op, vec_ty: &VecType) -> TokenStream {
+pub(crate) fn shuffle_to_swizzle_body(op: &Op, vec_ty: &VecType) -> TokenStream {
     assert!(matches!(
         op.sig,
         OpSig::ShuffleDyn | OpSig::ShuffleDynPrecise
     ));
     assert_ne!(vec_ty.scalar, ScalarType::Mask);
     let precise = matches!(op.sig, OpSig::ShuffleDynPrecise);
-    let method_sig = op.simd_trait_method_sig(vec_ty);
     let bytes_ty = vec_ty.bytes_ty();
     let swizzle = generic_op_name(
         if precise {
@@ -92,8 +99,6 @@ pub(crate) fn shuffle_to_swizzle_method(op: &Op, vec_ty: &VecType) -> TokenStrea
         &bytes_ty,
     );
     let width = vec_ty.scalar_bits / 8;
-    let index_ty = vec_ty.cast(ScalarType::Unsigned);
-    let index_name = index_ty.rust();
 
     let index_conversion = if width == 1 {
         quote! { Bytes::to_bytes(indices) }
@@ -109,18 +114,21 @@ pub(crate) fn shuffle_to_swizzle_method(op: &Op, vec_ty: &VecType) -> TokenStrea
             };
             transforms.push(quote! { let indices = indices.min(#len); });
         }
-        let scale_shift = Literal::u32_suffixed(width.trailing_zeros());
-        transforms.push(quote! { let indices = indices << #scale_shift; });
-        let mut bit_shift = 8;
-        while bit_shift < vec_ty.scalar_bits {
-            let shift = Literal::u32_suffixed(u32::try_from(bit_shift).unwrap());
-            transforms.push(quote! { let indices = indices | (indices << #shift); });
-            bit_shift *= 2;
-        }
+        // Scale by W and replicate the result across every byte of the lane using one packed
+        // multiply, then add the per-byte offsets 0..W.
+        let scalar_literal = |value: u64| match vec_ty.scalar_bits {
+            8 => Literal::u8_suffixed(u8::try_from(value).unwrap()),
+            16 => Literal::u16_suffixed(u16::try_from(value).unwrap()),
+            32 => Literal::u32_suffixed(u32::try_from(value).unwrap()),
+            64 => Literal::u64_suffixed(value),
+            _ => unreachable!(),
+        };
+        let coefficient = (0..width).fold(0_u64, |acc, byte| acc | ((width as u64) << (byte * 8)));
+        let coefficient = scalar_literal(coefficient);
         let offsets = (0..width).fold(0_u64, |acc, byte| acc | ((byte as u64) << (byte * 8)));
-        let offsets = Literal::u64_unsuffixed(offsets);
+        let offsets = scalar_literal(offsets);
         transforms.push(quote! {
-            let indices = indices + #index_name::splat(self, #offsets);
+            let indices = indices * #coefficient + #offsets;
         });
         quote! {{
             #(#transforms)*
@@ -129,10 +137,8 @@ pub(crate) fn shuffle_to_swizzle_method(op: &Op, vec_ty: &VecType) -> TokenStrea
     };
 
     quote! {
-        #method_sig {
-            let byte_indices = #index_conversion;
-            Bytes::from_bytes(self.#swizzle(Bytes::to_bytes(a), byte_indices))
-        }
+        let byte_indices = #index_conversion;
+        Bytes::from_bytes(self.#swizzle(Bytes::to_bytes(a), byte_indices))
     }
 }
 
@@ -248,13 +254,16 @@ pub(crate) fn shuffle_uses_unsigned_default(op: Op, ty: &VecType) -> bool {
 /// Signed integer and floating-point vectors forward to their unsigned counterpart so
 /// backends only need to emit unsigned shuffle implementations.
 pub(crate) fn shuffle_trait_default_body(op: Op, vec_ty: &VecType) -> Option<TokenStream> {
-    if !shuffle_uses_unsigned_default(op, vec_ty) {
-        return None;
+    if shuffle_uses_unsigned_default(op, vec_ty) {
+        let unsigned_method = generic_op_name(op.method, &vec_ty.cast(ScalarType::Unsigned));
+        return Some(quote! {
+            self.#unsigned_method(a.bitcast(), indices).bitcast()
+        });
     }
-    let unsigned_method = generic_op_name(op.method, &vec_ty.cast(ScalarType::Unsigned));
-    Some(quote! {
-        self.#unsigned_method(a.bitcast(), indices).bitcast()
-    })
+    if shuffle_uses_to_swizzle_default(op, vec_ty) {
+        return Some(shuffle_to_swizzle_body(&op, vec_ty));
+    }
+    None
 }
 
 /// Implement a greater-than comparison by reversing the corresponding less-than comparison.
